@@ -32,6 +32,14 @@ class ToIsoDateTests(unittest.TestCase):
         aware = datetime(2024, 1, 6, 1, 0, tzinfo=timezone(timedelta(hours=2)))
         self.assertEqual(to_iso_date(aware), "2024-01-05")
 
+    def test_european_dd_mm_yyyy_not_us_mdy(self):
+        # DEGIRO / PL: 01-09-2026 = 1 września, nie 9 stycznia.
+        self.assertEqual(to_iso_date("01-09-2026"), "2026-09-01")
+        self.assertEqual(to_iso_date("03-09-2026"), "2026-09-03")
+        self.assertEqual(to_iso_date("02-11-2026"), "2026-11-02")
+        self.assertEqual(to_iso_date("17-08-2026"), "2026-08-17")
+        self.assertEqual(to_iso_date("02/11/2026"), "2026-11-02")
+
     def test_invalid_returns_none(self):
         self.assertIsNone(to_iso_date(None))
         self.assertIsNone(to_iso_date(""))

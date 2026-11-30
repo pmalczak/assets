@@ -88,6 +88,22 @@ class WriteDataframeParquetTests(unittest.TestCase):
         filtered = filter_on_or_before(loaded, "data wyceny", date(2026, 7, 10))
         self.assertEqual(filtered["id"].tolist(), [1, 2])
 
+    def test_degiro_dd_mm_data_column_normalizes_dayfirst(self):
+        df = pd.DataFrame(
+            {
+                "Data": ["01-09-2026", "02-11-2026", "17-08-2026"],
+                "ISIN": ["DE000A0Q4RZ9"] * 3,
+            }
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "degiro_tx.parquet"
+            write_dataframe_parquet(df, path)
+            loaded = read_dataframe_parquet(path)
+        self.assertEqual(
+            loaded["Data"].tolist(),
+            ["2026-09-01", "2026-11-02", "2026-08-17"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

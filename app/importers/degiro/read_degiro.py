@@ -348,7 +348,8 @@ def _normalize_transactions(df: pd.DataFrame) -> pd.DataFrame:
         DegiroTransactionsFile.PERIOD_START,
         DegiroTransactionsFile.PERIOD_END,
     })]
-    return _drop_blank_date_rows(out, DegiroTransactionsFile.DATE)
+    out = _drop_blank_date_rows(out, DegiroTransactionsFile.DATE)
+    return _dates_to_iso(out, DegiroTransactionsFile.DATE)
 
 
 def _normalize_account(df: pd.DataFrame) -> pd.DataFrame:
@@ -364,11 +365,32 @@ def _normalize_account(df: pd.DataFrame) -> pd.DataFrame:
         DegiroAccountFile.PERIOD_START,
         DegiroAccountFile.PERIOD_END,
     })]
-    return _drop_blank_date_rows(out, DegiroAccountFile.BOOKING_DATE)
+    out = _drop_blank_date_rows(out, DegiroAccountFile.BOOKING_DATE)
+    return _dates_to_iso(
+        out,
+        DegiroAccountFile.BOOKING_DATE,
+        DegiroAccountFile.VALUE_DATE,
+    )
 
 
 def _named_periods(source_dir: Path, prefix: str) -> list[tuple[date, date]]:
     return [extract_period(path, prefix) for path in sorted(source_dir.rglob(f"{prefix}_*.csv"))]
+
+
+def _dates_to_iso(df: pd.DataFrame, *date_cols: str) -> pd.DataFrame:
+    """Kanoniczny ISO w kolumnach dat DEGIRO (CSV ma DD-MM-YYYY)."""
+    if df.empty:
+        return df
+    out = df.copy()
+    for col in date_cols:
+        if col not in out.columns:
+            continue
+        out[col] = out[col].map(
+            lambda v: None
+            if is_blank_degiro_date(v)
+            else parse_degiro_date(v).isoformat()
+        )
+    return out
 
 
 def _drop_blank_date_rows(df: pd.DataFrame, date_col: str) -> pd.DataFrame:

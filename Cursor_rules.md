@@ -113,6 +113,7 @@ Warstwa `roi/` (venue CF, cache w `snapshots/…/sN/`) = waluta natywna, bez FX 
 - **`Timestamp` / `datetime.date`:** tylko wewnątrz helperów (`evaluators/valuation_date.py`: `to_iso_date`, `as_iso_date`, `filter_on_or_before`, arytmetyka dni).
 - **Cutoff / filtr ≤ data wyceny:** wyłącznie przez `filter_on_or_before` / `filter_excel_rows_on_or_before` (porównanie stringów ISO po normalizacji). Zakaz ad-hoc `tz="UTC"` cutoffów.
 - **Wartości ze strefą (np. blotter Revolut ISO8601 Z):** dzień kalendarzowy = data w **UTC**; bez lokalnego przesunięcia przy cutoff.
+- **Źródła PL/EU (DEGIRO `Data` / `booking_date` = DD-MM-YYYY):** `to_iso_date` i importer DEGIRO mapują **day-first** → ISO. Nie używać domyślnego `pd.to_datetime` (US MM-DD) na tych stringach — odwraca np. `01-09-2026` → 9 stycznia zamiast 1 września.
 - **Null:** nieparsowalne / puste → brak daty (odrzucane przez filtr); nie mieszać `""`, `"NaT"` i Timestamp w jednej kolumnie po normalizacji.
 - **UI / export:** ten sam ISO string — bez drugiej reprezentacji „dla prezentacji”.
 

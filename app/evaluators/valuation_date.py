@@ -32,6 +32,12 @@ def to_iso_date(value: Any) -> str | None:
                 return date.fromisoformat(text[:10]).isoformat()
             except ValueError:
                 pass
+        # Źródła PL/EU (DEGIRO itd.): DD-MM-YYYY — przed domyślnym parserem US (MM-DD).
+        for fmt in ("%d-%m-%Y", "%d/%m/%Y"):
+            try:
+                return datetime.strptime(text[:10], fmt).date().isoformat()
+            except ValueError:
+                pass
 
     ts = pd.Timestamp(value) if isinstance(value, datetime) else pd.to_datetime(value, errors="coerce")
     if pd.isna(ts):

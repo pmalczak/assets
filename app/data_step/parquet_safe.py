@@ -23,6 +23,8 @@ _KNOWN_DATE_COLUMNS = frozenset(
         "Data",
         "DATE",
         "date",
+        "booking_date",
+        "value_date",
         "VALUE_DATE",
         "FILE_DATE",
         "PERIOD_START",
