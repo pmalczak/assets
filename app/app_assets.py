@@ -44,6 +44,7 @@ from app_streamlit.render_validate_cf import render_validate_cf
 from app_streamlit.safe_download import opt_in_download_button
 
 
+from maintenance.import_pending_counts import pending_import_counts
 from maintenance.move_downloaded_results import (
     ACTION_DELETED_EMPTY,
     ACTION_MOVED,
@@ -102,32 +103,143 @@ def _run_snapshot_recalculation(*, full_recalculation: bool) -> list[SnapshotRes
     )
 
 
+def _path_from_home(path: Path | str) -> str:
+    """Ścieżka względna od ``Path.home()`` z prefiksem ``..`` (nie pełny absolut)."""
+    home = Path.home().resolve()
+    target = Path(path).expanduser()
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    try:
+        relative = resolved.relative_to(home)
+    except ValueError:
+        text = str(target)
+        home_text = str(home)
+        if text.lower().startswith(home_text.lower()):
+            rest = text[len(home_text) :].lstrip("\\/")
+            return str(Path("..") / rest) if rest else ".."
+        return text
+    return ".." if str(relative) == "." else str(Path("..") / relative)
+
+
+def _import_routes_frame() -> pd.DataFrame:
+    """Konta z procedurą importu: źródła → katalog docelowy + `#` plików w inboxie."""
+    home = Path.home()
+    downloads = _path_from_home(home / "Downloads")
+    download_pm = _path_from_home(home / "Dropbox" / "INWESTYCJE" / "download" / "pm")
+    download_gm = _path_from_home(home / "Dropbox" / "INWESTYCJE" / "download" / "gm")
+    cash_pool = _path_from_home(get_cash_pool_root())
+    online = _path_from_home(get_online_data_root())
+    online_root = get_online_data_root()
+    counts = pending_import_counts()
+    rows = [
+        {
+            "konto": "mBank",
+            "katalogi wejściowe": f"{downloads} · luźne CSV w {online}",
+            "katalog docelowy": cash_pool,
+        },
+        {
+            "konto": "Revolut pm",
+            "katalogi wejściowe": download_pm,
+            "katalog docelowy": cash_pool,
+        },
+        {
+            "konto": "Revolut gm",
+            "katalogi wejściowe": download_gm,
+            "katalog docelowy": cash_pool,
+        },
+        {
+            "konto": "Trade Republic",
+            "katalogi wejściowe": (
+                f"{download_pm} "
+                "(Eksport transakcji.csv → eksport-transakcji_{od}_{do}.csv)"
+            ),
+            "katalog docelowy": _path_from_home(online_root / "p_traderepublic"),
+        },
+        {
+            "konto": "obligacje skarbowe",
+            "katalogi wejściowe": (
+                f"{downloads} "
+                "(StanRachunkuRejestrowego*.xls, HistoriaDyspozycji.xls)"
+            ),
+            "katalog docelowy": _path_from_home(online_root / "obligacjeskarbowe"),
+        },
+        {
+            "konto": "DEGIRO",
+            "katalogi wejściowe": (
+                f"{downloads} "
+                "(Portfolio/Transactions/Account.csv → "
+                "{portfolio,transactions,account}_{od}_{do}.csv)"
+            ),
+            "katalog docelowy": _path_from_home(online_root / "p_degiro"),
+        },
+        {
+            "konto": "XTB",
+            "katalogi wejściowe": (
+                f"{downloads} "
+                "(55260027_{od}_{do}*.zip → xtb_{open,closed,cash}_….xlsx; "
+                "duplikaty (1)/(2) pomijane)"
+            ),
+            "katalog docelowy": _path_from_home(online_root / "p_xtb"),
+        },
+    ]
+    for row in rows:
+        n = int(counts.get(str(row["konto"]), 0))
+        row["#"] = str(n) if n else ""
+    return pd.DataFrame(rows)
+
+
 def render_import_wyciagow() -> None:
     st.subheader("Import wyciągów")
 
-    home = Path.home()
-    st.caption(
-        "Przenosi pobrane wyciągi do katalogów w Dropbox:\n"
-        f"- mBank: `{home / 'Downloads'}` oraz luźne CSV w `{get_online_data_root()}` "
-        f"→ `{get_cash_pool_root()}`\n"
-        f"- Revolut pm: `{home / 'Dropbox' / 'INWESTYCJE' / 'download' / 'pm'}` → `{get_cash_pool_root()}`\n"
-        f"- Revolut gm: `{home / 'Dropbox' / 'INWESTYCJE' / 'download' / 'gm'}` → `{get_cash_pool_root()}`\n"
-        f"- Trade Republic: `{home / 'Dropbox' / 'INWESTYCJE' / 'download' / 'pm'}` "
-        f"(`Eksport transakcji.csv` → `eksport-transakcji_{{od}}_{{do}}.csv`) "
-        f"→ `{get_online_data_root() / 'p_traderepublic'}`\n"
-        f"- obligacje skarbowe: `{home / 'Downloads'}` "
-        f"(`StanRachunkuRejestrowego*.xls`, `HistoriaDyspozycji.xls` "
-        f"z nazwą wg zakresu dat dyspozycji) "
-        f"→ `{get_online_data_root() / 'obligacjeskarbowe'}`\n"
-        f"- DEGIRO: `{home / 'Downloads'}` "
-        f"(`Portfolio.csv`, `Transactions.csv`, `Account.csv` "
-        f"→ `{{portfolio,transactions,account}}_{{od}}_{{do}}.csv`) "
-        f"→ `{get_online_data_root() / 'p_degiro'}`\n"
-        f"- XTB: `{home / 'Downloads'}` "
-        f"(`55260027_{{od}}_{{do}}*.zip` → rozpakowany `xtb_{{open,closed,cash}}_55260027_{{od}}_{{do}}.xlsx`; "
-        f"identyczne `(1)`, `(2)` są pomijane) "
-        f"→ `{get_online_data_root() / 'p_xtb'}`"
+    st.caption("Przenosi pobrane wyciągi do katalogów w Dropbox.")
+    st.html(
+        """
+        <style>
+        .st-key-import_routes_wrap [data-testid="stDataFrame"] {
+          border: none;
+        }
+        .st-key-import_routes_wrap [data-testid="stDataFrameResizable"] {
+          border: none !important;
+          box-shadow: none !important;
+        }
+        .st-key-import_routes_wrap [role="grid"] {
+          --gdg-border-color: transparent;
+          --gdg-horizontal-border-color: transparent;
+          --gdg-vertical-border-color: transparent;
+        }
+        </style>
+        """
     )
+    routes = _import_routes_frame()
+    # Suma width ≥ typowy kontener: inaczej Streamlit rozdziela resztę równo
+    # na wszystkie kolumny i „rozjeżdża” wąskie Konto / #.
+    with st.container(key="import_routes_wrap"):
+        st.dataframe(
+            routes,
+            hide_index=True,
+            width="stretch",
+            height="content",
+            # Nowy key czyści session state (przeciągnięte szerokości nadpisują config).
+            key="import_routes_table_v3",
+            alt="Konta z procedurą importu wyciągów",
+            column_order=("konto", "#", "katalogi wejściowe", "katalog docelowy"),
+            column_config={
+                "konto": st.column_config.TextColumn("Konto", width=60),
+                "#": st.column_config.TextColumn(
+                    "#",
+                    width=40,
+                    help="Liczba plików w inboxie, które procedura importu może wczytać",
+                ),
+                "katalogi wejściowe": st.column_config.TextColumn(
+                    "Katalogi wejściowe", width=520
+                ),
+                "katalog docelowy": st.column_config.TextColumn(
+                    "Katalog docelowy", width=400
+                ),
+            },
+        )
 
     if st.button("Przenieś pliki do ich katalogów", key="move_downloaded_button"):
         try:

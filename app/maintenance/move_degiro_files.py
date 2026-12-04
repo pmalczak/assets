@@ -45,9 +45,16 @@ _DECISION_REPLACE_PACKAGE = "replace_package"
 _DECISION_CONFLICT = "conflict"
 
 
+def list_degiro_package_files(download: Path) -> list[Path]:
+    """Obecne pliki pakietu Portfolio/Transactions/Account w inboxie — move i count."""
+    if not download.is_dir():
+        return []
+    return [download / name for name in _SOURCES if (download / name).is_file()]
+
+
 def move_degiro_files(assets_root: Path, download: Path) -> list[MoveResult]:
     """Przenosi pakiet DEGIRO Portfolio/Transactions/Account z Downloads do assets/p_degiro."""
-    existing_sources = [download / name for name in _SOURCES if (download / name).is_file()]
+    existing_sources = list_degiro_package_files(download)
     if not existing_sources:
         return []
     if len(existing_sources) != len(_SOURCES):

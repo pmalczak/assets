@@ -17,9 +17,20 @@ OBLIGACJE_ASSET_ID = "obligacjeskarbowe"
 _STAN_RACHUNKU_GLOB = "StanRachunkuRejestrowego*.xls"
 
 
+def list_obligacje_source_files(download: Path) -> list[Path]:
+    """Pliki PKO BP w inboxie (StanRachunku* + HistoriaDyspozycji) — move i count."""
+    if not download.is_dir():
+        return []
+    files = list(download.glob(_STAN_RACHUNKU_GLOB))
+    historia_path = download / historia.HISTORIA_DYSPOZYCJI_FILE
+    if historia_path.is_file():
+        files.append(historia_path)
+    return sorted(files, key=lambda p: p.name.lower())
+
+
 def move_obligacje_files(assets_root: Path, download: Path) -> list[MoveResult]:
     """Przenosi wyciągi PKO BP (obligacje skarbowe) z Downloads do assets/obligacjeskarbowe."""
-    sources = _source_files(download)
+    sources = list_obligacje_source_files(download)
     if not sources:
         return []
 
@@ -67,10 +78,3 @@ def _move_stan(src: Path, target_dir: Path) -> MoveResult:
         kind=KIND_OBLIGACJE,
     )
 
-
-def _source_files(download: Path) -> list[Path]:
-    files = list(download.glob(_STAN_RACHUNKU_GLOB))
-    historia_path = download / historia.HISTORIA_DYSPOZYCJI_FILE
-    if historia_path.is_file():
-        files.append(historia_path)
-    return sorted(files, key=lambda p: p.name.lower())

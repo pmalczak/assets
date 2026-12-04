@@ -39,6 +39,22 @@ class PreparedXtbExport:
     payload_hash: str
 
 
+def list_xtb_source_exports(
+    download: Path,
+    *,
+    client_id: str = DEFAULT_XTB_CLIENT_ID,
+) -> list[XtbZipExport]:
+    """ZIP-y XTB w inboxie — move i count."""
+    if not download.is_dir():
+        return []
+    result = []
+    for path in sorted(download.glob(f"{client_id}_*.zip")):
+        parsed = parse_xtb_zip_name(path)
+        if parsed is not None and parsed.client_id == client_id:
+            result.append(parsed)
+    return result
+
+
 def move_xtb_files(
     assets_root: Path,
     download: Path,
@@ -46,7 +62,7 @@ def move_xtb_files(
     client_id: str = DEFAULT_XTB_CLIENT_ID,
 ) -> list[MoveResult]:
     """Rozpakowuje ZIP-y XTB z Downloads do assets/p_xtb, usuwając identyczne duplikaty."""
-    exports = _source_exports(download, client_id)
+    exports = list_xtb_source_exports(download, client_id=client_id)
     if not exports:
         return []
 
@@ -147,15 +163,6 @@ def _data_kind(info) -> str:
     if "Cash Operations" in sheet_names:
         tokens.append("cash")
     return "_".join(tokens) if tokens else "export"
-
-
-def _source_exports(download: Path, client_id: str) -> list[XtbZipExport]:
-    result = []
-    for path in sorted(download.glob(f"{client_id}_*.zip")):
-        parsed = parse_xtb_zip_name(path)
-        if parsed is not None and parsed.client_id == client_id:
-            result.append(parsed)
-    return result
 
 
 def parse_xtb_zip_name(path: Path) -> XtbZipExport | None:

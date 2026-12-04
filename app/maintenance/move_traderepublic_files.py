@@ -28,16 +28,20 @@ from maintenance.move_downloaded_results import (
 DOWNLOAD_PM = Path("Dropbox/INWESTYCJE/download/pm")
 
 
+def list_traderepublic_source_files(download: Path) -> list[Path]:
+    """`Eksport transakcji.csv` w inboxie — move i count."""
+    if not download.is_dir():
+        return []
+    return sorted(
+        path for path in download.glob("*.csv") if path.stem == SOURCE_EXPORT_STEM
+    )
+
+
 def move_traderepublic_files(assets_root: Path, download_dir: Path | None = None) -> list[MoveResult]:
     """Przenosi `Eksport transakcji.csv` z download/pm → assets/p_traderepublic/."""
     download = download_dir or (Path.home() / DOWNLOAD_PM)
-    if not download.is_dir():
-        return []
-
     results: list[MoveResult] = []
-    for src in sorted(download.glob("*.csv")):
-        if src.stem != SOURCE_EXPORT_STEM:
-            continue
+    for src in list_traderepublic_source_files(download):
         results.append(_move_export(src, assets_root))
     return results
 

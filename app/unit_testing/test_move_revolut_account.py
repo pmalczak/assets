@@ -9,7 +9,12 @@ import pandas as pd
 
 from importers.revolut.account_data_model import RevolutAccountFile
 from maintenance.move_downloaded_results import ACTION_MOVED, ACTION_SKIPPED
-from maintenance.move_revolut_files import move_revolut_files
+from maintenance.move_revolut_files import (
+    KIND_SKIP,
+    count_revolut_inbox_files,
+    list_revolut_inbox_files,
+    move_revolut_files,
+)
 
 ACCOUNT_HEADER = (
     "Rodzaj,Produkt,Data rozpoczęcia,Data zrealizowania,Opis,Kwota,Opłata,Waluta,State,Saldo\n"
@@ -145,6 +150,43 @@ class MoveAccountStatementTests(unittest.TestCase):
 
             self.assertTrue(other.exists())
             self.assertEqual(results[0].action, ACTION_SKIPPED)
+
+    def test_move_uses_same_inbox_list_as_count(self):
+        row = (
+            "Transfer,Bieżące,2026-01-01 00:00:00,2026-01-02 00:00:00,"
+            "Test,10,0,EUR,ZAKOŃCZONO,10\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            download = home / "Dropbox" / "INWESTYCJE" / "download" / "pm"
+            cash_pool = home / "Dropbox" / "INWESTYCJE" / "cash_pool"
+            download.mkdir(parents=True)
+            cash_pool.mkdir(parents=True)
+
+            account = download / "account-statement_2026-01-01_2026-01-31_pl-pl_x.csv"
+            trading = download / "trading-account-statement_2026-01-01_2026-01-31.csv"
+            unknown = download / "noise.csv"
+            account.write_text(ACCOUNT_HEADER + row, encoding="utf-8")
+            trading.write_text("Date,Ticker\n", encoding="utf-8")
+            unknown.write_text("x", encoding="utf-8")
+
+            before = list_revolut_inbox_files(download)
+            importable = [i.path for i in before if i.kind != KIND_SKIP]
+            self.assertEqual(count_revolut_inbox_files(download), 2)
+            self.assertEqual(set(importable), {account, trading})
+
+            with patch("pathlib.Path.home", return_value=home):
+                results = move_revolut_files(
+                    cash_pool, "p_re", assets_root=home / "assets"
+                )
+
+            source_paths = {r.source for r in results}
+            self.assertTrue({account, trading}.issubset(source_paths))
+            self.assertIn(unknown, source_paths)
+            self.assertEqual(
+                {r.source for r in results if r.action != ACTION_SKIPPED},
+                {account, trading},
+            )
 
 
 if __name__ == "__main__":

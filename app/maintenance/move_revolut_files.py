@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
+from __future__ import annotations
+
 __author__ = "pmalczak@gmail.com"
 
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -40,6 +43,19 @@ _DEPOSIT_UUID_STEM = re.compile(
     re.IGNORECASE,
 )
 
+KIND_ACCOUNT_PDF = "account_pdf"
+KIND_ACCOUNT_CSV = "account_csv"
+KIND_TRADING = "trading"
+KIND_DEPOSIT = "deposit"
+KIND_SAVINGS = "savings"
+KIND_SKIP = "skip"
+
+
+@dataclass(frozen=True)
+class RevolutInboxItem:
+    path: Path
+    kind: str
+
 
 def broker_asset_id(file_owner: str) -> str:
     return f'{file_owner}_robo'
@@ -47,6 +63,41 @@ def broker_asset_id(file_owner: str) -> str:
 
 def is_revolut_deposit_filename(stem: str) -> bool:
     return bool(_DEPOSIT_UUID_STEM.fullmatch(stem))
+
+
+def list_revolut_inbox_files(download_assets: Path) -> list[RevolutInboxItem]:
+    """Jedyna klasyfikacja inboxa Revolut (PDF → CSV); używana przez move i count."""
+    if not download_assets.is_dir():
+        return []
+    items: list[RevolutInboxItem] = []
+    for path in sorted(download_assets.glob("*.pdf")):
+        kind = (
+            KIND_ACCOUNT_PDF
+            if is_revolut_account_statement_pdf(path)
+            else KIND_SKIP
+        )
+        items.append(RevolutInboxItem(path=path, kind=kind))
+    for path in sorted(download_assets.glob("*.csv")):
+        items.append(RevolutInboxItem(path=path, kind=_classify_revolut_csv(path)))
+    return items
+
+
+def count_revolut_inbox_files(download_assets: Path) -> int:
+    """Liczba plików inboxa, które procedura importu weźmie (bez SKIP)."""
+    return sum(1 for item in list_revolut_inbox_files(download_assets) if item.kind != KIND_SKIP)
+
+
+def _classify_revolut_csv(path: Path) -> str:
+    prefix = path.stem.split("_", 1)[0]
+    if prefix == "account-statement":
+        return KIND_ACCOUNT_CSV
+    if prefix in _TRADING_PREFIXES:
+        return KIND_TRADING
+    if is_revolut_deposit_filename(path.stem):
+        return KIND_DEPOSIT
+    if prefix == SAVINGS_STATEMENT_PREFIX or is_savings_statement_filename(path.name):
+        return KIND_SAVINGS
+    return KIND_SKIP
 
 
 def move_revolut_files(
@@ -61,40 +112,21 @@ def move_revolut_files(
     assets_root = assets_root or get_online_data_root()
 
     results: list[MoveResult] = []
-
-    # PDF account-statement najpierw → CSV w download, potem wspólna ścieżka CSV + archiwum PDF.
-    for file in sorted(download_assets.glob('*.pdf')):
-        if is_revolut_account_statement_pdf(file):
-            results.extend(_move_account_pdf(file, file_owner, dropbox_cash_pool))
+    for item in list_revolut_inbox_files(download_assets):
+        if item.kind == KIND_ACCOUNT_PDF:
+            results.extend(_move_account_pdf(item.path, file_owner, dropbox_cash_pool))
+        elif item.kind == KIND_ACCOUNT_CSV:
+            results.extend(_move_account_file(item.path, file_owner, dropbox_cash_pool))
+        elif item.kind == KIND_TRADING:
+            results.append(_move_trading_file(item.path, file_owner, assets_root))
+        elif item.kind == KIND_DEPOSIT:
+            results.append(_move_deposit_file(item.path, file_owner, dropbox_cash_pool))
+        elif item.kind == KIND_SAVINGS:
+            results.append(_move_savings_file(item.path, file_owner, dropbox_cash_pool))
         else:
             results.append(
                 MoveResult(
-                    source=file,
-                    destination=None,
-                    action=ACTION_SKIPPED,
-                    kind=KIND_REVOLUT,
-                )
-            )
-
-    files = download_assets.glob('*.csv')
-    for file in files:
-        fname = file.stem.split('_')
-        if fname[0] == 'account-statement':
-            results.extend(_move_account_file(file, file_owner, dropbox_cash_pool))
-
-        elif fname[0] in _TRADING_PREFIXES:
-            results.append(_move_trading_file(file, file_owner, assets_root))
-
-        elif is_revolut_deposit_filename(file.stem):
-            results.append(_move_deposit_file(file, file_owner, dropbox_cash_pool))
-
-        elif fname[0] == SAVINGS_STATEMENT_PREFIX or is_savings_statement_filename(file.name):
-            results.append(_move_savings_file(file, file_owner, dropbox_cash_pool))
-
-        else:
-            results.append(
-                MoveResult(
-                    source=file,
+                    source=item.path,
                     destination=None,
                     action=ACTION_SKIPPED,
                     kind=KIND_REVOLUT,
